@@ -1,28 +1,59 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import axios from 'axios';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
 import { toast } from 'sonner';
+import { Upload, Loader2 } from 'lucide-react';
+
+const API_URL = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const Register = () => {
   const navigate = useNavigate();
   const { register, updateProfile } = useAuth();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   
-  // Step 1: Email & Password
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   
-  // Step 2: Profile Info
   const [username, setUsername] = useState('');
   const [profilePicture, setProfilePicture] = useState('');
   const [instagramUsername, setInstagramUsername] = useState('');
   const [gender, setGender] = useState('');
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error('Image size should be less than 5MB');
+      return;
+    }
+    
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      
+      const response = await axios.post(`${API_URL}/upload/image`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' }
+      });
+      
+      setProfilePicture(response.data.image_url);
+      toast.success('Image uploaded successfully!');
+    } catch (error) {
+      toast.error('Failed to upload image');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   const handleStep1Submit = async (e) => {
     e.preventDefault();
@@ -60,8 +91,8 @@ const Register = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900 flex items-center justify-center p-4">
-      <Card className="w-full max-w-md bg-gray-800/50 border-gray-700 backdrop-blur-sm">
+    <div className="min-h-screen bg-gradient-to-br from-[#0a0a0f] via-[#1a1a2e] to-[#16213e] flex items-center justify-center p-4">
+      <Card className="w-full max-w-md bg-[#1a1a2e]/80 border-[#2d2d44] backdrop-blur-sm">
         <CardHeader className="text-center">
           <CardTitle className="text-3xl font-bold text-white" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>
             {step === 1 ? 'Create Account' : 'Complete Profile'}
@@ -83,7 +114,7 @@ const Register = () => {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
-                  className="bg-gray-700/50 border-gray-600 text-white placeholder-gray-400"
+                  className="bg-[#0a0a0f]/50 border-[#2d2d44] text-white placeholder-gray-500"
                 />
               </div>
               <div>
@@ -97,20 +128,49 @@ const Register = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={6}
-                  className="bg-gray-700/50 border-gray-600 text-white placeholder-gray-400"
+                  className="bg-[#0a0a0f]/50 border-[#2d2d44] text-white placeholder-gray-500"
                 />
               </div>
               <Button
                 data-testid="register-step1-submit-btn"
                 type="submit"
                 disabled={loading}
-                className="w-full bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white rounded-full py-6"
+                className="w-full bg-gradient-to-r from-pink-500 via-purple-600 to-indigo-600 hover:from-pink-600 hover:via-purple-700 hover:to-indigo-700 text-white rounded-full py-6 font-medium"
               >
                 {loading ? 'Creating...' : 'Continue'}
               </Button>
             </form>
           ) : (
             <form onSubmit={handleStep2Submit} className="space-y-4">
+              <div className="flex flex-col items-center mb-4">
+                <Avatar className="w-24 h-24 mb-4 border-2 border-pink-500">
+                  <AvatarImage src={profilePicture} alt="Profile" />
+                  <AvatarFallback className="bg-gradient-to-r from-pink-500 to-purple-600 text-white text-2xl">
+                    {username ? username[0].toUpperCase() : '?'}
+                  </AvatarFallback>
+                </Avatar>
+                <label htmlFor="profile-upload" className="cursor-pointer">
+                  <div className="flex items-center space-x-2 text-pink-400 hover:text-pink-300 transition-colors">
+                    {uploadingImage ? (
+                      <Loader2 className="animate-spin" size={18} />
+                    ) : (
+                      <Upload size={18} />
+                    )}
+                    <span className="text-sm font-medium">
+                      {uploadingImage ? 'Uploading...' : 'Upload Photo'}
+                    </span>
+                  </div>
+                  <input
+                    id="profile-upload"
+                    data-testid="register-profile-pic-upload"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              
               <div>
                 <Label htmlFor="username" className="text-gray-300">Username *</Label>
                 <Input
@@ -121,21 +181,10 @@ const Register = () => {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   required
-                  className="bg-gray-700/50 border-gray-600 text-white placeholder-gray-400"
+                  className="bg-[#0a0a0f]/50 border-[#2d2d44] text-white placeholder-gray-500"
                 />
               </div>
-              <div>
-                <Label htmlFor="profilePicture" className="text-gray-300">Profile Picture URL</Label>
-                <Input
-                  id="profilePicture"
-                  data-testid="register-profile-pic-input"
-                  type="url"
-                  placeholder="https://example.com/avatar.jpg"
-                  value={profilePicture}
-                  onChange={(e) => setProfilePicture(e.target.value)}
-                  className="bg-gray-700/50 border-gray-600 text-white placeholder-gray-400"
-                />
-              </div>
+              
               <div>
                 <Label htmlFor="instagram" className="text-gray-300">Instagram Username</Label>
                 <Input
@@ -145,16 +194,17 @@ const Register = () => {
                   placeholder="@johndoe"
                   value={instagramUsername}
                   onChange={(e) => setInstagramUsername(e.target.value)}
-                  className="bg-gray-700/50 border-gray-600 text-white placeholder-gray-400"
+                  className="bg-[#0a0a0f]/50 border-[#2d2d44] text-white placeholder-gray-500"
                 />
               </div>
+              
               <div>
                 <Label htmlFor="gender" className="text-gray-300">Gender</Label>
                 <Select value={gender} onValueChange={setGender}>
-                  <SelectTrigger data-testid="register-gender-select" className="bg-gray-700/50 border-gray-600 text-white">
+                  <SelectTrigger data-testid="register-gender-select" className="bg-[#0a0a0f]/50 border-[#2d2d44] text-white">
                     <SelectValue placeholder="Select gender" />
                   </SelectTrigger>
-                  <SelectContent className="bg-gray-800 border-gray-700">
+                  <SelectContent className="bg-[#1a1a2e] border-[#2d2d44]">
                     <SelectItem value="male">Male</SelectItem>
                     <SelectItem value="female">Female</SelectItem>
                     <SelectItem value="other">Other</SelectItem>
@@ -162,11 +212,12 @@ const Register = () => {
                   </SelectContent>
                 </Select>
               </div>
+              
               <Button
                 data-testid="register-step2-submit-btn"
                 type="submit"
-                disabled={loading}
-                className="w-full bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-600 hover:to-purple-700 text-white rounded-full py-6"
+                disabled={loading || uploadingImage}
+                className="w-full bg-gradient-to-r from-pink-500 via-purple-600 to-indigo-600 hover:from-pink-600 hover:via-purple-700 hover:to-indigo-700 text-white rounded-full py-6 font-medium"
               >
                 {loading ? 'Saving...' : 'Complete Registration'}
               </Button>

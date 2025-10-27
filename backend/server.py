@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, status
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, UploadFile, File
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
@@ -13,6 +13,7 @@ from datetime import datetime, timezone, timedelta
 from passlib.context import CryptContext
 import jwt
 import re
+import base64
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -77,7 +78,7 @@ class PromptBase(BaseModel):
     title: str
     content: str
     resultImage: Optional[str] = None
-    category: Optional[str] = "General"
+    categories: List[str] = ["General"]
 
 class PromptCreate(PromptBase):
     pass
@@ -100,6 +101,12 @@ class StatsUpdate(BaseModel):
     saved: Optional[int] = None
     likes: Optional[int] = None
 
+class ImageUploadResponse(BaseModel):
+    image_url: str
+
+class CategoryResponse(BaseModel):
+    categories: List[str]
+
 # ============ UTILITIES ============
 
 def generate_slug(title: str) -> str:
@@ -111,9 +118,7 @@ def generate_slug(title: str) -> str:
 
 def extract_tags(text: str, max_tags: int = 10) -> List[str]:
     """Extract keywords as tags"""
-    # Simple extraction - get words longer than 3 chars
     words = re.findall(r'\b\w{4,}\b', text.lower())
-    # Remove duplicates and common words
     common_words = {'with', 'that', 'this', 'from', 'have', 'will', 'your', 'they', 'been', 'were', 'what', 'when', 'where', 'which', 'their', 'about', 'would', 'there', 'could', 'should'}
     tags = [w for w in dict.fromkeys(words) if w not in common_words][:max_tags]
     return tags
@@ -122,10 +127,7 @@ def generate_seo_meta(title: str, content: str) -> dict:
     """Auto-generate SEO metadata"""
     slug = generate_slug(title)
     meta_title = title if len(title) <= 60 else title[:57] + '...'
-    
-    # Generate meta description from content
     meta_desc = content if len(content) <= 160 else content[:157] + '...'
-    
     tags = extract_tags(f"{title} {content}")
     
     return {
@@ -173,12 +175,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
 
 @api_router.post("/auth/register", response_model=Token)
 async def register(user_data: UserCreate):
-    # Check if user exists
     existing_user = await db.users.find_one({"email": user_data.email})
     if existing_user:
         raise HTTPException(status_code=400, detail="Email already registered")
     
-    # Create new user
     user_id = str(uuid.uuid4())
     hashed_pw = hash_password(user_data.password)
     
@@ -194,8 +194,6 @@ async def register(user_data: UserCreate):
     }
     
     await db.users.insert_one(new_user)
-    
-    # Generate token
     access_token = create_access_token(data={"sub": user_id})
     
     user_response = User(
@@ -208,12 +206,10 @@ async def register(user_data: UserCreate):
 
 @api_router.post("/auth/login", response_model=Token)
 async def login(login_data: UserLogin):
-    # Find user
     user = await db.users.find_one({"email": login_data.email})
     if not user or not verify_password(login_data.password, user["password"]):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
-    # Generate token
     access_token = create_access_token(data={"sub": user["id"]})
     
     user_response = User(
@@ -234,7 +230,6 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 
 @api_router.put("/auth/profile", response_model=User)
 async def update_profile(profile_data: UserUpdate, current_user: dict = Depends(get_current_user)):
-    # Update user profile
     update_data = profile_data.model_dump()
     await db.users.update_one(
         {"id": current_user["id"]},
@@ -244,11 +239,26 @@ async def update_profile(profile_data: UserUpdate, current_user: dict = Depends(
     updated_user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0})
     return User(**updated_user)
 
+@api_router.post("/upload/image", response_model=ImageUploadResponse)
+async def upload_image(file: UploadFile = File(...)):
+    """Upload image and convert to base64"""
+    try:
+        contents = await file.read()
+        base64_encoded = base64.b64encode(contents).decode('utf-8')
+        image_url = f"data:{file.content_type};base64,{base64_encoded}"
+        return ImageUploadResponse(image_url=image_url)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to upload image: {str(e)}")
+
 # ============ PROMPT ROUTES ============
 
 @api_router.get("/prompts", response_model=List[Prompt])
-async def get_all_prompts():
-    prompts = await db.prompts.find({}, {"_id": 0}).to_list(1000)
+async def get_all_prompts(category: Optional[str] = None):
+    query = {}
+    if category and category != "All":
+        query["categories"] = category
+    
+    prompts = await db.prompts.find(query, {"_id": 0}).to_list(1000)
     return prompts
 
 @api_router.get("/prompts/{slug}", response_model=Prompt)
@@ -257,7 +267,6 @@ async def get_prompt_by_slug(slug: str):
     if not prompt:
         raise HTTPException(status_code=404, detail="Prompt not found")
     
-    # Increment impressions
     await db.prompts.update_one(
         {"slug": slug},
         {"$inc": {"stats.impressions": 1}}
@@ -267,13 +276,14 @@ async def get_prompt_by_slug(slug: str):
 
 @api_router.post("/prompts", response_model=Prompt)
 async def create_prompt(prompt_data: PromptCreate, current_user: dict = Depends(get_current_user)):
-    # Generate SEO metadata
+    # Validate max 5 categories
+    if len(prompt_data.categories) > 5:
+        raise HTTPException(status_code=400, detail="Maximum 5 categories allowed")
+    
     seo_meta = generate_seo_meta(prompt_data.title, prompt_data.content)
     
-    # Check if slug already exists
     existing_prompt = await db.prompts.find_one({"slug": seo_meta['slug']})
     if existing_prompt:
-        # Append random suffix
         seo_meta['slug'] = f"{seo_meta['slug']}-{str(uuid.uuid4())[:8]}"
     
     prompt_id = str(uuid.uuid4())
@@ -282,7 +292,7 @@ async def create_prompt(prompt_data: PromptCreate, current_user: dict = Depends(
         "title": prompt_data.title,
         "content": prompt_data.content,
         "resultImage": prompt_data.resultImage,
-        "category": prompt_data.category,
+        "categories": prompt_data.categories,
         "slug": seo_meta['slug'],
         "tags": seo_meta['tags'],
         "metaTitle": seo_meta['metaTitle'],
@@ -303,7 +313,6 @@ async def create_prompt(prompt_data: PromptCreate, current_user: dict = Depends(
 
 @api_router.put("/prompts/{prompt_id}/stats")
 async def update_prompt_stats(prompt_id: str, stats_data: StatsUpdate):
-    # Build update query
     update_fields = {}
     if stats_data.impressions is not None:
         update_fields["stats.impressions"] = stats_data.impressions
@@ -324,6 +333,14 @@ async def update_prompt_stats(prompt_id: str, stats_data: StatsUpdate):
             raise HTTPException(status_code=404, detail="Prompt not found")
     
     return {"message": "Stats updated successfully"}
+
+@api_router.get("/categories", response_model=CategoryResponse)
+async def get_all_categories():
+    """Get all unique categories from prompts"""
+    categories = await db.prompts.distinct("categories")
+    default_categories = ["All", "Image", "ChatGPT", "Ads", "SEO", "Art", "General"]
+    all_categories = list(dict.fromkeys(default_categories + categories))
+    return CategoryResponse(categories=all_categories)
 
 # Include the router
 app.include_router(api_router)
