@@ -143,12 +143,12 @@ class PromptMarketplaceAPITester:
         return success
 
     def test_create_prompt(self):
-        """Test prompt creation"""
+        """Test prompt creation with multiple categories"""
         prompt_data = {
             "title": "Test AI Art Prompt",
             "content": "Create a beautiful landscape with mountains and rivers in watercolor style",
-            "resultImage": "https://example.com/result.jpg",
-            "category": "Art"
+            "resultImage": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            "categories": ["Art", "Image", "General"]
         }
         
         success, response = self.run_test(
