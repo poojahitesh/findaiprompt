@@ -231,6 +231,72 @@ class PromptMarketplaceAPITester:
         self.token = original_token
         return success
 
+    def test_get_categories(self):
+        """Test get categories"""
+        success, response = self.run_test(
+            "Get Categories",
+            "GET",
+            "categories",
+            200
+        )
+        
+        if success and 'categories' in response:
+            print(f"   Found categories: {response['categories']}")
+            return True
+        return False
+
+    def test_image_upload(self):
+        """Test image upload endpoint"""
+        # Create a simple test image data
+        import base64
+        from io import BytesIO
+        
+        # Create minimal PNG data
+        png_data = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+        
+        # Test with multipart form data
+        import requests
+        url = f"{self.base_url}/upload/image"
+        headers = {}
+        if self.token:
+            headers['Authorization'] = f'Bearer {self.token}'
+        
+        files = {'file': ('test.png', BytesIO(png_data), 'image/png')}
+        
+        try:
+            response = requests.post(url, files=files, headers=headers, timeout=10)
+            success = response.status_code == 200
+            
+            if success:
+                data = response.json()
+                if 'image_url' in data:
+                    self.log_test("Image Upload", True, f"Status: {response.status_code}")
+                    return True
+            
+            self.log_test("Image Upload", False, f"Status: {response.status_code}")
+            return False
+            
+        except Exception as e:
+            self.log_test("Image Upload", False, f"Exception: {str(e)}")
+            return False
+
+    def test_max_categories_validation(self):
+        """Test maximum categories validation"""
+        prompt_data = {
+            "title": "Test Max Categories",
+            "content": "Testing maximum categories limit",
+            "categories": ["Cat1", "Cat2", "Cat3", "Cat4", "Cat5", "Cat6"]  # 6 categories (max is 5)
+        }
+        
+        success, response = self.run_test(
+            "Max Categories Validation (should fail)",
+            "POST",
+            "prompts",
+            400,
+            data=prompt_data
+        )
+        return success
+
     def run_all_tests(self):
         """Run all API tests"""
         print("🚀 Starting Prompt Marketplace API Tests")
@@ -242,10 +308,13 @@ class PromptMarketplaceAPITester:
             self.test_get_current_user,
             self.test_update_profile,
             self.test_user_login,
+            self.test_image_upload,
             self.test_create_prompt,
             self.test_get_all_prompts,
             self.test_get_prompt_by_slug,
             self.test_update_prompt_stats,
+            self.test_get_categories,
+            self.test_max_categories_validation,
             self.test_unauthorized_access
         ]
         
